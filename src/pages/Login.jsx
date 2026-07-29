@@ -42,6 +42,9 @@ export default function Login() {
     if (sessionStorage.getItem('sessionClosed') === '1') {
       sessionStorage.removeItem('sessionClosed')
       setClosedNotice(true)
+    } else if (sessionStorage.getItem('exitPending') === '1') {
+      // SessionRouteWatcher está mostrando el modal de confirmación.
+      // No cerrar sesión aquí — el modal se encarga de eso.
     } else if (session) {
       // Si el usuario ingresa explícitamente a /login con sesión activa (ej: escribió la URL),
       // cerrarla para que siempre se pidan credenciales.

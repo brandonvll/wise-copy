@@ -1,5 +1,5 @@
-import { useState, useEffect } from 'react'
-import { useBlocker, useLocation, useNavigate } from 'react-router-dom'
+import { useState, useEffect, useLayoutEffect, useRef } from 'react'
+import { useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext.jsx'
 import { useViewer } from '../context/ViewAsContext.jsx'
 import Icon from './Icon.jsx'
@@ -21,29 +21,36 @@ function isProtected(path) {
   return PROTECTED_PREFIXES.some((p) => path === p || path.startsWith(p + '/'))
 }
 
-// Muestra un modal de confirmación antes de salir de las páginas privadas (/home, etc.)
-// hacia una página pública. Usa useBlocker de React Router para bloquear la navegación
-// ANTES de que ocurra (el usuario se queda en la ruta protegida hasta confirmar).
-// También detecta navegación directa por URL (full-page reload) desde una ruta protegida.
+// Muestra un modal de confirmación antes de cerrar sesión al salir de las páginas privadas.
+//
+// Estrategia:
+// 1. useLayoutEffect detecta transiciones protected→public ANTES de que useEffect
+//    en otros componentes (como Login.jsx) pueda llamar signOut().
+//    Pone un flag 'exitPending' en sessionStorage para bloquear signOuts prematuros.
+// 2. Para navegación directa por URL (full-page reload), detecta el flag 'wasOnProtected'.
+// 3. El modal se muestra encima de la página pública. La sesión sigue activa hasta confirmar.
 export default function SessionRouteWatcher() {
   const { session, signOut } = useAuth()
   const { viewAs } = useViewer()
   const { pathname } = useLocation()
   const navigate = useNavigate()
-  const [confirming, setConfirming] = useState(false)
-  const [reloadPrompt, setReloadPrompt] = useState(false)
 
-  // Marcar en sessionStorage cuando el usuario está en una ruta protegida.
-  // Esto permite detectar si el usuario hizo un full-page reload/navegación directa
-  // desde una ruta protegida hacia una pública.
+  const prevPathRef = useRef(pathname)
+  const [pendingTarget, setPendingTarget] = useState(null)
+  const [returnPath, setReturnPath] = useState(null)
+  const [reloadPrompt, setReloadPrompt] = useState(false)
+  const [confirming, setConfirming] = useState(false)
+
+  // ─── Marcar cuando el usuario está en una ruta protegida ───
+  // Esto permite detectar full-page navigations (ej: escribir la URL en el navegador).
   useEffect(() => {
     if (session && isProtected(pathname)) {
       sessionStorage.setItem('wasOnProtected', '1')
     }
   }, [pathname, session])
 
-  // Al montar: detectar si el usuario hizo full-page navigation desde ruta protegida a pública
-  // (ej: escribió https://www.uswiise.com/ en la barra de direcciones estando en /home)
+  // ─── Detectar full-page reload desde ruta protegida a pública ───
+  // (ej: el usuario escribió https://www.uswiise.com/ mientras estaba en /home)
   useEffect(() => {
     if (
       session &&
@@ -56,48 +63,54 @@ export default function SessionRouteWatcher() {
       sessionStorage.getItem('wasOnProtected') === '1'
     ) {
       sessionStorage.removeItem('wasOnProtected')
+      sessionStorage.setItem('exitPending', '1')
       setReloadPrompt(true)
     } else if (!isProtected(pathname)) {
       sessionStorage.removeItem('wasOnProtected')
     }
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Bloquear navegación SPA de rutas protegidas a públicas usando la API oficial de React Router.
-  // Esto intercepta la navegación ANTES de que ocurra: el usuario permanece en /home
-  // y el modal se muestra encima de su página actual.
-  const blocker = useBlocker(({ currentLocation, nextLocation }) => {
-    if (!session || viewAs) return false
-    const from = currentLocation.pathname
-    const to = nextLocation.pathname
-    if (to.startsWith('/admin') || to.startsWith('/external-callback')) return false
-    return isProtected(from) && !isProtected(to)
-  })
+  // ─── Detectar navegación SPA de ruta protegida a pública ───
+  // useLayoutEffect se ejecuta ANTES que useEffect de otros componentes (Login.jsx),
+  // así podemos poner el flag 'exitPending' antes de que Login.jsx intente cerrar sesión.
+  useLayoutEffect(() => {
+    const prevPath = prevPathRef.current
+    prevPathRef.current = pathname
 
+    if (!session || viewAs) return
+    if (pathname.startsWith('/admin') || pathname.startsWith('/external-callback')) return
+
+    if (isProtected(prevPath) && !isProtected(pathname)) {
+      sessionStorage.setItem('exitPending', '1')
+      setReturnPath(prevPath)
+      setPendingTarget(pathname)
+    }
+  }, [pathname]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // ─── Confirmar salida ───
   const handleConfirm = async () => {
     setConfirming(true)
-    sessionStorage.setItem('sessionClosed', '1')
+    sessionStorage.removeItem('exitPending')
     sessionStorage.removeItem('wasOnProtected')
+    sessionStorage.setItem('sessionClosed', '1')
     await signOut()
-    if (blocker.state === 'blocked') {
-      blocker.proceed()
-    }
-    if (reloadPrompt) {
-      setReloadPrompt(false)
-    }
+    setPendingTarget(null)
+    setReturnPath(null)
+    setReloadPrompt(false)
     setConfirming(false)
   }
 
+  // ─── Cancelar: volver a la ruta protegida ───
   const handleCancel = () => {
-    if (blocker.state === 'blocked') {
-      blocker.reset()
-    }
-    if (reloadPrompt) {
-      setReloadPrompt(false)
-      navigate('/home')
-    }
+    sessionStorage.removeItem('exitPending')
+    setPendingTarget(null)
+    setReloadPrompt(false)
+    const back = returnPath || '/home'
+    setReturnPath(null)
+    navigate(back, { replace: true })
   }
 
-  const showModal = blocker.state === 'blocked' || reloadPrompt
+  const showModal = pendingTarget !== null || reloadPrompt
 
   if (!showModal) return null
 
