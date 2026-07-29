@@ -23,7 +23,7 @@ const AppleLogo = () => (
 )
 
 export default function Login() {
-  const { session, user } = useAuth()
+  const { session, user, signOut } = useAuth()
   const navigate = useNavigate()
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
@@ -31,15 +31,21 @@ export default function Login() {
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [idleNotice, setIdleNotice] = useState(false)
+  const [closedNotice, setClosedNotice] = useState(false)
+
   useEffect(() => {
     if (sessionStorage.getItem('idleLogout') === '1') {
       sessionStorage.removeItem('idleLogout')
       setIdleNotice(true)
     }
-  }, [])
-
-  const pwSet = !!user?.user_metadata?.password_set
-  if (session && pwSet) return <Navigate to="/home" replace />
+    if (sessionStorage.getItem('sessionClosed') === '1') {
+      sessionStorage.removeItem('sessionClosed')
+      setClosedNotice(true)
+    } else if (session) {
+      // Si el usuario ingresa explícitamente a /login con sesión activa, cerrarla para permitir re-login
+      signOut()
+    }
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
   const onLogin = async (e) => {
     e.preventDefault()
@@ -59,6 +65,11 @@ export default function Login() {
         {idleNotice && (
           <div className="mb-6 rounded-xl bg-bright-green/20 px-4 py-3 text-center text-sm font-medium text-forest">
             Tu sesión se cerró por seguridad tras 3 minutos de inactividad.
+          </div>
+        )}
+        {closedNotice && (
+          <div className="mb-6 rounded-xl bg-bright-green/20 px-4 py-3 text-center text-sm font-medium text-forest">
+            Tu sesión se ha cerrado al salir del inicio. Por favor, ingresa tus credenciales.
           </div>
         )}
         <h1 className="mb-3 text-center text-[1.4rem] font-bold leading-tight text-content-primary">Te damos la bienvenida de nuevo</h1>
