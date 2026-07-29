@@ -34,6 +34,7 @@ export default function Login() {
   const [closedNotice, setClosedNotice] = useState(false)
 
   useEffect(() => {
+    sessionStorage.removeItem('wasOnProtected')
     if (sessionStorage.getItem('idleLogout') === '1') {
       sessionStorage.removeItem('idleLogout')
       setIdleNotice(true)
@@ -42,7 +43,8 @@ export default function Login() {
       sessionStorage.removeItem('sessionClosed')
       setClosedNotice(true)
     } else if (session) {
-      // Si el usuario ingresa explícitamente a /login con sesión activa, cerrarla para permitir re-login
+      // Si el usuario ingresa explícitamente a /login con sesión activa (ej: escribió la URL),
+      // cerrarla para que siempre se pidan credenciales.
       signOut()
     }
   }, []) // eslint-disable-line react-hooks/exhaustive-deps

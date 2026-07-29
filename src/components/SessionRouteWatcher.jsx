@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from 'react'
-import { useLocation, useNavigate } from 'react-router-dom'
+import { useState, useEffect } from 'react'
+import { useBlocker, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext.jsx'
 import { useViewer } from '../context/ViewAsContext.jsx'
 import Icon from './Icon.jsx'
@@ -21,80 +21,85 @@ function isProtected(path) {
   return PROTECTED_PREFIXES.some((p) => path === p || path.startsWith(p + '/'))
 }
 
-// Muestra un modal de confirmación antes de salir de las páginas privadas (/home, etc.) hacia una página pública.
+// Muestra un modal de confirmación antes de salir de las páginas privadas (/home, etc.)
+// hacia una página pública. Usa useBlocker de React Router para bloquear la navegación
+// ANTES de que ocurra (el usuario se queda en la ruta protegida hasta confirmar).
+// También detecta navegación directa por URL (full-page reload) desde una ruta protegida.
 export default function SessionRouteWatcher() {
   const { session, signOut } = useAuth()
   const { viewAs } = useViewer()
   const { pathname } = useLocation()
   const navigate = useNavigate()
+  const [confirming, setConfirming] = useState(false)
+  const [reloadPrompt, setReloadPrompt] = useState(false)
 
-  const [pendingTarget, setPendingTarget] = useState(null)
-  const prevPathRef = useRef(pathname)
-  const isNavigatingAwayRef = useRef(false)
-
-  // Escuchar clics en enlaces hacia páginas públicas desde rutas protegidas
+  // Marcar en sessionStorage cuando el usuario está en una ruta protegida.
+  // Esto permite detectar si el usuario hizo un full-page reload/navegación directa
+  // desde una ruta protegida hacia una pública.
   useEffect(() => {
-    if (!session || viewAs) return
-
-    const handleClick = (e) => {
-      const anchor = e.target.closest('a')
-      if (!anchor) return
-
-      const href = anchor.getAttribute('href')
-      if (!href || href.startsWith('#') || href.startsWith('javascript:')) return
-
-      try {
-        const targetUrl = new URL(href, window.location.origin)
-        const targetPath = targetUrl.pathname
-
-        // Si la ruta actual es protegida y el enlace va a una ruta pública externa al app privado
-        if (isProtected(pathname) && !isProtected(targetPath) && !targetPath.startsWith('/admin')) {
-          e.preventDefault()
-          e.stopPropagation()
-          setPendingTarget(targetPath)
-        }
-      } catch {
-        // URL no parseable
-      }
+    if (session && isProtected(pathname)) {
+      sessionStorage.setItem('wasOnProtected', '1')
     }
+  }, [pathname, session])
 
-    document.addEventListener('click', handleClick, true)
-    return () => document.removeEventListener('click', handleClick, true)
-  }, [pathname, session, viewAs])
-
-  // Escuchar navegación del navegador (botón atrás / adelante)
+  // Al montar: detectar si el usuario hizo full-page navigation desde ruta protegida a pública
+  // (ej: escribió https://www.uswiise.com/ en la barra de direcciones estando en /home)
   useEffect(() => {
-    const prevPath = prevPathRef.current
-    prevPathRef.current = pathname
-
-    if (!session || viewAs || isNavigatingAwayRef.current) return
-    if (pathname.startsWith('/admin') || pathname.startsWith('/external-callback')) return
-
-    // Si la ruta anterior era protegida y la actual es pública
-    if (isProtected(prevPath) && !isProtected(pathname)) {
-      window.history.pushState(null, '', prevPath)
-      setPendingTarget(pathname)
+    if (
+      session &&
+      !viewAs &&
+      !isProtected(pathname) &&
+      !pathname.startsWith('/login') &&
+      !pathname.startsWith('/register') &&
+      !pathname.startsWith('/admin') &&
+      !pathname.startsWith('/external-callback') &&
+      sessionStorage.getItem('wasOnProtected') === '1'
+    ) {
+      sessionStorage.removeItem('wasOnProtected')
+      setReloadPrompt(true)
+    } else if (!isProtected(pathname)) {
+      sessionStorage.removeItem('wasOnProtected')
     }
-  }, [pathname, session, viewAs])
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const confirmExit = async () => {
-    if (!pendingTarget) return
-    isNavigatingAwayRef.current = true
+  // Bloquear navegación SPA de rutas protegidas a públicas usando la API oficial de React Router.
+  // Esto intercepta la navegación ANTES de que ocurra: el usuario permanece en /home
+  // y el modal se muestra encima de su página actual.
+  const blocker = useBlocker(({ currentLocation, nextLocation }) => {
+    if (!session || viewAs) return false
+    const from = currentLocation.pathname
+    const to = nextLocation.pathname
+    if (to.startsWith('/admin') || to.startsWith('/external-callback')) return false
+    return isProtected(from) && !isProtected(to)
+  })
+
+  const handleConfirm = async () => {
+    setConfirming(true)
     sessionStorage.setItem('sessionClosed', '1')
+    sessionStorage.removeItem('wasOnProtected')
     await signOut()
-    const target = pendingTarget
-    setPendingTarget(null)
-    navigate(target)
-    setTimeout(() => {
-      isNavigatingAwayRef.current = false
-    }, 500)
+    if (blocker.state === 'blocked') {
+      blocker.proceed()
+    }
+    if (reloadPrompt) {
+      setReloadPrompt(false)
+    }
+    setConfirming(false)
   }
 
-  const cancelExit = () => {
-    setPendingTarget(null)
+  const handleCancel = () => {
+    if (blocker.state === 'blocked') {
+      blocker.reset()
+    }
+    if (reloadPrompt) {
+      setReloadPrompt(false)
+      navigate('/home')
+    }
   }
 
-  if (!pendingTarget) return null
+  const showModal = blocker.state === 'blocked' || reloadPrompt
+
+  if (!showModal) return null
 
   return (
     <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/60 p-5 backdrop-blur-sm">
@@ -108,18 +113,20 @@ export default function SessionRouteWatcher() {
         </h3>
 
         <p className="mb-6 text-center text-sm leading-relaxed text-content-secondary">
-          Si sales del panel principal hacia una página pública, tu sesión se cerrará automáticamente por seguridad y tendrás que ingresar tus credenciales nuevamente.
+          Si sales del panel principal, tu sesión se cerrará automáticamente por seguridad y tendrás que ingresar tus credenciales nuevamente.
         </p>
 
         <div className="flex flex-col gap-2.5">
           <button
-            onClick={confirmExit}
-            className="w-full rounded-pill bg-red-600 py-3.5 font-semibold text-white transition-colors hover:bg-red-700 active:scale-[0.99]"
+            onClick={handleConfirm}
+            disabled={confirming}
+            className="w-full rounded-pill bg-red-600 py-3.5 font-semibold text-white transition-colors hover:bg-red-700 active:scale-[0.99] disabled:opacity-60"
           >
-            Sí, salir y cerrar sesión
+            {confirming ? 'Cerrando sesión…' : 'Sí, salir y cerrar sesión'}
           </button>
           <button
-            onClick={cancelExit}
+            onClick={handleCancel}
+            disabled={confirming}
             className="w-full rounded-pill border border-black/15 py-3 font-semibold text-content-primary transition-colors hover:bg-bg-neutral"
           >
             Cancelar (Permanecer en mi cuenta)
