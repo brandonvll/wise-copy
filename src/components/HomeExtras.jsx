@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef, useMemo } from 'react'
 import Icon from './Icon.jsx'
+import CurrencyPicker from './CurrencyPicker.jsx'
 import { useExchangeRates } from '../lib/useExchangeRates.js'
 
 const money = (n) => Number(n || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
@@ -22,15 +23,6 @@ const yellowCards = [
   { key: 'schedule', title: 'Schedule your transfer', icon: 'calendarCheck' },
   { key: 'autoconvert', title: 'Auto convert', icon: 'refresh' },
 ]
-
-function CurrencyPill({ flag, code }) {
-  return (
-    <span className="flex shrink-0 items-center gap-2 font-bold text-content-primary">
-      <img src={`https://flagcdn.com/w80/${flag}.png`} alt="" className="h-6 w-6 rounded-full object-cover" />
-      {code} <Icon name="chevronDown" size={16} className="text-content-tertiary" />
-    </span>
-  )
-}
 
 /** Animated SVG chart line that draws itself in and has a pulsing live dot */
 function AnimatedChart({ series, width, height }) {
@@ -138,17 +130,20 @@ function AnimatedChart({ series, width, height }) {
 
 export default function HomeExtras() {
   const { rates } = useExchangeRates()
-  const phpRate = rates.PHP || 61.02
+  const currencies = useMemo(() => Object.keys(rates).sort(), [rates])
 
+  const [from, setFrom] = useState('USD')
+  const [to, setTo] = useState('PHP')
   const [amount, setAmount] = useState('1,000.00')
   const [showInterest, setShowInterest] = useState(true)
   const [cards, setCards] = useState(yellowCards.map((c) => c.key))
 
+  const effectiveRate = useMemo(() => (rates[to] || 1) / (rates[from] || 1), [from, to, rates])
   const numAmount = Number(String(amount).replace(/[^0-9.]/g, '')) || 0
-  const result = money(numAmount * phpRate)
+  const result = money(numAmount * effectiveRate)
 
   // Generate chart series based on the live rate
-  const series = useMemo(() => generateSeries(phpRate), [phpRate])
+  const series = useMemo(() => generateSeries(effectiveRate), [effectiveRate])
 
   // Micro-fluctuation: update end point slightly every 3 seconds for "live" feel
   const [liveSeries, setLiveSeries] = useState(series)
@@ -169,6 +164,11 @@ export default function HomeExtras() {
     }, 3000)
     return () => clearInterval(interval)
   }, [])
+
+  const swapCurrencies = () => {
+    setFrom(to)
+    setTo(from)
+  }
 
   return (
     <div className="mt-12 space-y-12">
@@ -194,7 +194,7 @@ export default function HomeExtras() {
       <section>
         <h2 className="mb-4 text-2xl font-bold text-content-primary">Transfer calculator</h2>
         <div className="rounded-card-lg bg-bg-neutral p-6">
-          <p className="mb-5 text-xl font-bold text-content-primary">1 USD = {phpRate.toFixed(4)} PHP</p>
+          <p className="mb-5 text-xl font-bold text-content-primary">1 {from} = {effectiveRate.toFixed(4)} {to}</p>
           <div className="grid gap-6 md:grid-cols-2">
             {/* gráfico animado */}
             <div>
@@ -210,18 +210,24 @@ export default function HomeExtras() {
               <div className="relative rounded-2xl bg-white">
                 <div className="flex items-center justify-between gap-3 border-b border-black/10 px-4 py-3.5">
                   <input value={amount} onChange={(e) => setAmount(e.target.value)} className="w-full bg-transparent text-lg font-bold text-content-primary outline-none" />
-                  <CurrencyPill flag="us" code="USD" />
+                  <CurrencyPicker value={from} onChange={setFrom} currencies={currencies} />
                 </div>
                 <div className="flex items-center justify-between gap-3 px-4 py-3.5">
                   <span className="text-lg font-bold text-content-primary">{result}</span>
-                  <CurrencyPill flag="ph" code="PHP" />
+                  <CurrencyPicker value={to} onChange={setTo} currencies={currencies} />
                 </div>
-                <span className="absolute left-1/2 top-1/2 flex h-8 w-8 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full bg-white text-content-secondary ring-1 ring-black/10">⇅</span>
+                <button
+                  onClick={swapCurrencies}
+                  aria-label="Intercambiar divisas"
+                  className="absolute left-1/2 top-1/2 flex h-8 w-8 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full bg-white text-content-secondary ring-1 ring-black/10 transition-transform hover:scale-110 active:scale-95"
+                >
+                  ⇅
+                </button>
               </div>
               <div className="mt-3 flex rounded-2xl bg-white">
                 <div className="flex-1 border-r border-black/10 px-4 py-3 text-center">
                   <p className="text-sm text-content-secondary">Includes fees <Icon name="help" size={13} className="inline align-text-bottom text-content-tertiary" /></p>
-                  <p className="font-semibold text-content-primary">0.00 USD</p>
+                  <p className="font-semibold text-content-primary">0.00 {from}</p>
                 </div>
                 <div className="flex-1 px-4 py-3 text-center">
                   <p className="text-sm text-content-secondary">Should arrive</p>

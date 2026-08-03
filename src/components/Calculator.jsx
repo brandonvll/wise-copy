@@ -1,37 +1,11 @@
 import { useState, useMemo } from 'react'
 import Icon from './Icon.jsx'
+import CurrencyPicker from './CurrencyPicker.jsx'
 import { useExchangeRates } from '../lib/useExchangeRates.js'
-
-const FLAGS = {
-  USD: 'us', EUR: 'eu', GBP: 'gb', COP: 'co', MXN: 'mx', BRL: 'br',
-  ARS: 'ar', CLP: 'cl', AUD: 'au', CAD: 'ca', JPY: 'jp', INR: 'in',
-}
 
 // Formato Wise: coma decimal, sin separador de miles → "1000,00", "867,22".
 const fmt = (n) => (isFinite(n) ? n : 0).toFixed(2).replace('.', ',')
 const fmtRate = (n) => n.toFixed(4).replace('.', ',')
-
-function CurrencyPill({ value, onChange, currencies }) {
-  return (
-    <div className="relative inline-flex items-center gap-2 rounded-full bg-bg-neutral py-2 pl-2 pr-9">
-      <span className="h-7 w-7 shrink-0 overflow-hidden rounded-full">
-        <img src={`https://flagcdn.com/w80/${FLAGS[value]}.png`} alt="" className="h-full w-full object-cover" />
-      </span>
-      <span className="text-lg font-semibold text-content-primary">{value}</span>
-      <Icon name="chevronDown" size={18} className="pointer-events-none absolute right-3 text-content-primary" />
-      <select
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        className="absolute inset-0 cursor-pointer opacity-0"
-        aria-label="Selecciona una divisa"
-      >
-        {currencies.map((c) => (
-          <option key={c} value={c}>{c}</option>
-        ))}
-      </select>
-    </div>
-  )
-}
 
 const ChevronLeft = () => (
   <Icon name="chevronRight" size={22} className="shrink-0 rotate-180 text-content-tertiary" />
@@ -39,7 +13,7 @@ const ChevronLeft = () => (
 
 export default function Calculator({ className = '' }) {
   const { rates } = useExchangeRates()
-  const currencies = useMemo(() => Object.keys(FLAGS).filter(c => c in rates), [rates])
+  const currencies = useMemo(() => Object.keys(rates).sort(), [rates])
   const [amountStr, setAmountStr] = useState('1000,00')
   const [from, setFrom] = useState('USD')
   const [to, setTo] = useState('EUR')
@@ -61,7 +35,7 @@ export default function Calculator({ className = '' }) {
       {/* Envías exactamente */}
       <label className="block text-base text-content-secondary">Envías exactamente</label>
       <div className="mt-2 flex items-center justify-between gap-3">
-        <CurrencyPill value={from} onChange={setFrom} currencies={currencies} />
+        <CurrencyPicker value={from} onChange={setFrom} currencies={currencies} />
         <div className="flex flex-1 items-center justify-end gap-2">
           <input
             type="text"
@@ -89,7 +63,7 @@ export default function Calculator({ className = '' }) {
       {/* El destinatario recibe */}
       <label className="mt-5 block text-base text-content-secondary">El destinatario recibe</label>
       <div className="mt-2 flex items-center justify-between gap-3">
-        <CurrencyPill value={to} onChange={setTo} currencies={currencies} />
+        <CurrencyPicker value={to} onChange={setTo} currencies={currencies} />
         <div className="flex items-center gap-2">
           <span className="font-display text-4xl font-black leading-none text-forest sm:text-[2.75rem]">{fmt(received)}</span>
           <ChevronLeft />

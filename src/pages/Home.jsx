@@ -1,6 +1,8 @@
+import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import Calculator from '../components/Calculator.jsx'
 import Icon from '../components/Icon.jsx'
+import CurrencyPicker from '../components/CurrencyPicker.jsx'
 import { BalanceCard } from '../components/Mockups.jsx'
 import AnimatedPhone from '../components/AnimatedPhone.jsx'
 import ReelColumn from '../components/ReelColumn.jsx'
@@ -58,6 +60,9 @@ const WiseBadge = () => (
 )
 
 export default function Home() {
+  const [fromCurr, setFromCurr] = useState('USD')
+  const [toCurr, setToCurr] = useState('EUR')
+
   return (
     <>
       {/* HERO */}
@@ -137,24 +142,14 @@ export default function Home() {
               </div>
               <div>
                 <label className="mb-1 block text-sm font-medium text-content-primary">De</label>
-                <div className="flex items-center gap-2 rounded-xl border border-black/15 px-3 py-3">
-                  <span className="h-6 w-6 shrink-0 overflow-hidden rounded-full">
-                    <img src="https://flagcdn.com/w80/us.png" alt="" className="h-full w-full object-cover" />
-                  </span>
-                  <span className="font-semibold text-content-primary">USD</span>
-                  <span className="truncate text-sm text-content-tertiary">Dólar estadounidense</span>
-                  <Icon name="chevronDown" size={18} className="ml-auto shrink-0 text-content-primary" />
+                <div className="pt-0.5">
+                  <CurrencyPicker value={fromCurr} onChange={setFromCurr} />
                 </div>
               </div>
               <div>
                 <label className="mb-1 block text-sm font-medium text-content-primary">A</label>
-                <div className="flex items-center gap-2 rounded-xl border border-black/15 px-3 py-3">
-                  <span className="h-6 w-6 shrink-0 overflow-hidden rounded-full">
-                    <img src="https://flagcdn.com/w80/eu.png" alt="" className="h-full w-full object-cover" />
-                  </span>
-                  <span className="font-semibold text-content-primary">EUR</span>
-                  <span className="truncate text-sm text-content-tertiary">Euro</span>
-                  <Icon name="chevronDown" size={18} className="ml-auto shrink-0 text-content-primary" />
+                <div className="pt-0.5">
+                  <CurrencyPicker value={toCurr} onChange={setToCurr} />
                 </div>
               </div>
             </div>
