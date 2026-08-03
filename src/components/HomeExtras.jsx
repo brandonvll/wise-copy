@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useMemo } from 'react'
+import { useState, useMemo } from 'react'
 import Icon from './Icon.jsx'
 import CurrencyPicker from './CurrencyPicker.jsx'
 import { useExchangeRates } from '../lib/useExchangeRates.js'
@@ -6,7 +6,7 @@ import { useExchangeRates } from '../lib/useExchangeRates.js'
 const money = (n) => Number(n || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 
 /**
- * Genera una curva orgánica de la tasa de cambio basada en la tasa actual y el par de divisas (from_to).
+ * Genera una curva orgánica estática basada en el par de divisas (from -> to) y la tasa actual.
  */
 function generateSeries(baseRate, from = 'USD', to = 'PHP', length = 28) {
   let seed = 0
@@ -17,7 +17,7 @@ function generateSeries(baseRate, from = 'USD', to = 'PHP', length = 28) {
   }
 
   const points = []
-  const volatility = baseRate * 0.02 // Fluctación histórica típica ~2%
+  const volatility = baseRate * 0.02
 
   for (let i = 0; i < length; i++) {
     const t = i / (length - 1)
@@ -29,7 +29,7 @@ function generateSeries(baseRate, from = 'USD', to = 'PHP', length = 28) {
     const val = Math.max(0.0001, baseRate + (wave + trend) * volatility)
     points.push(val)
   }
-  // Asegura que el último punto coincida exactamente con la tasa actual
+  // El último punto coincide con la tasa actual
   points[points.length - 1] = baseRate
   return points
 }
@@ -40,58 +40,31 @@ const yellowCards = [
   { key: 'autoconvert', title: 'Auto convert', icon: 'refresh' },
 ]
 
-/** Animated SVG chart line with dynamic path & dot pinned to the exact end point */
-function AnimatedChart({ series, width = 600, height = 200 }) {
-  const pathRef = useRef(null)
-  const [drawn, setDrawn] = useState(false)
-
+/** SVG chart line — limpio, estático, 100% extendido con punto final preciso */
+function StaticChart({ series, width = 600, height = 200 }) {
   const min = Math.min(...series)
   const max = Math.max(...series)
   const range = max - min || 0.0001
 
-  // Márgenes internos para que la línea y el punto no queden cortados
-  const paddingRight = 16
   const paddingY = 16
-  const drawWidth = width - paddingRight
   const drawHeight = height - paddingY * 2
 
-  // Puntos SVG (x, y)
+  // Puntos SVG (x: 0 a width)
   const points = series.map((v, i) => {
-    const x = (i / (series.length - 1)) * drawWidth
+    const x = (i / (series.length - 1)) * width
     const y = paddingY + (1 - (v - min) / range) * drawHeight
     return { x, y }
   })
 
-  // String de comando path (M x,y L x,y ...)
   const pathD = points.map((p, i) => `${i === 0 ? 'M' : 'L'} ${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ')
-  const fillD = `${pathD} L ${drawWidth.toFixed(1)},${height} L 0,${height} Z`
-
-  // Coordenadas exactas del punto final (en el extremo derecho de la línea)
+  const fillD = `${pathD} L ${width},${height} L 0,${height} Z`
   const lastPoint = points[points.length - 1]
 
-  // Animación de dibujado cada vez que cambie la serie
-  useEffect(() => {
-    setDrawn(false)
-    const el = pathRef.current
-    if (!el) return
-    const len = el.getTotalLength()
-    el.style.strokeDasharray = `${len}`
-    el.style.strokeDashoffset = `${len}`
-    el.getBoundingClientRect() // reflow
-    el.style.transition = 'stroke-dashoffset 1.2s ease-out'
-    el.style.strokeDashoffset = '0'
-
-    const timer = setTimeout(() => setDrawn(true), 1250)
-    return () => clearTimeout(timer)
-  }, [series])
-
   // Etiquetas del eje Y
-  const topLabel = max > 100 ? max.toFixed(2) : max > 1 ? max.toFixed(4) : max.toFixed(6)
-  const midLabel = ((min + max) / 2) > 100 ? ((min + max) / 2).toFixed(2) : ((min + max) / 2).toFixed(4)
-  const bottomLabel = min > 100 ? min.toFixed(2) : min > 1 ? min.toFixed(4) : min.toFixed(6)
+  const fmtY = (v) => (v > 100 ? v.toFixed(2) : v > 1 ? v.toFixed(4) : v.toFixed(6))
 
   return (
-    <div className="relative pr-12">
+    <div className="relative pr-14">
       <svg viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="none" className="h-44 w-full overflow-visible">
         <defs>
           <linearGradient id="chartFillGrad" x1="0" y1="0" x2="0" y2="1">
@@ -102,23 +75,16 @@ function AnimatedChart({ series, width = 600, height = 200 }) {
 
         {/* Línea discontinua media */}
         <line
-          x1="0" y1={height / 2} x2={drawWidth} y2={height / 2}
+          x1="0" y1={height / 2} x2={width} y2={height / 2}
           stroke="rgba(0,0,0,0.12)" strokeDasharray="5 5"
           vectorEffect="non-scaling-stroke"
         />
 
-        {/* Relleno sombreado degradado */}
-        {drawn && (
-          <path
-            d={fillD}
-            fill="url(#chartFillGrad)"
-            className="animate-fadeIn"
-          />
-        )}
+        {/* Relleno verde clarito estático */}
+        <path d={fillD} fill="url(#chartFillGrad)" />
 
-        {/* Línea principal oscura */}
+        {/* Línea principal oscura estática de borde a borde */}
         <path
-          ref={pathRef}
           d={pathD}
           fill="none"
           stroke="#163300"
@@ -128,20 +94,19 @@ function AnimatedChart({ series, width = 600, height = 200 }) {
           strokeLinecap="round"
         />
 
-        {/* Punto verde pulsante EXACTAMENTE al final de la línea */}
+        {/* Punto verde oscuro firme en el extremo final exacto de la línea */}
         {lastPoint && (
           <g transform={`translate(${lastPoint.x}, ${lastPoint.y})`}>
-            <circle r="7" fill="#163300" opacity="0.3" className="animate-ping" />
-            <circle r="4" fill="#163300" />
+            <circle r="4.5" fill="#163300" />
             <circle r="2" fill="#9fe870" />
           </g>
         )}
       </svg>
 
       {/* Etiquetas Y a la derecha */}
-      <span className="absolute right-0 top-1 -translate-y-1/2 text-xs font-semibold text-content-secondary">{topLabel}</span>
-      <span className="absolute right-0 top-1/2 -translate-y-1/2 text-xs font-semibold text-content-secondary">{midLabel}</span>
-      <span className="absolute bottom-1 right-0 translate-y-1/2 text-xs font-semibold text-content-secondary">{bottomLabel}</span>
+      <span className="absolute right-0 top-1 -translate-y-1/2 text-xs font-semibold text-content-secondary">{fmtY(max)}</span>
+      <span className="absolute right-0 top-1/2 -translate-y-1/2 text-xs font-semibold text-content-secondary">{fmtY((min + max) / 2)}</span>
+      <span className="absolute bottom-1 right-0 translate-y-1/2 text-xs font-semibold text-content-secondary">{fmtY(min)}</span>
     </div>
   )
 }
@@ -160,28 +125,8 @@ export default function HomeExtras() {
   const numAmount = Number(String(amount).replace(/[^0-9.]/g, '')) || 0
   const result = money(numAmount * effectiveRate)
 
-  // Genera serie específica para el par de divisas actual (from -> to)
+  // Serie estática calculada según el par de divisas (from -> to)
   const series = useMemo(() => generateSeries(effectiveRate, from, to), [effectiveRate, from, to])
-
-  // Micro-fluctuación continua para simular mercado vivo
-  const [liveSeries, setLiveSeries] = useState(series)
-  useEffect(() => {
-    setLiveSeries(series)
-  }, [series])
-
-  useEffect(() => {
-    const interval = setInterval(() => {
-      setLiveSeries((prev) => {
-        if (!prev || prev.length === 0) return prev
-        const copy = [...prev]
-        const last = copy[copy.length - 1]
-        const jitter = last * (1 + (Math.random() - 0.5) * 0.0006)
-        copy[copy.length - 1] = jitter
-        return copy
-      })
-    }, 3000)
-    return () => clearInterval(interval)
-  }, [])
 
   const swapCurrencies = () => {
     setFrom(to)
@@ -216,10 +161,10 @@ export default function HomeExtras() {
         <div className="rounded-card-lg bg-bg-neutral p-6">
           <p className="mb-5 text-xl font-bold text-content-primary">1 {from} = {fmtRateDisplay(effectiveRate)} {to}</p>
           <div className="grid gap-6 md:grid-cols-2">
-            {/* gráfico animado */}
+            {/* gráfico estático y limpio */}
             <div>
-              <AnimatedChart series={liveSeries} width={600} height={200} />
-              <div className="mt-3 flex justify-between text-xs text-content-tertiary pr-12">
+              <StaticChart series={series} width={600} height={200} />
+              <div className="mt-3 flex justify-between text-xs text-content-tertiary pr-14">
                 <span>{new Date(Date.now() - 30 * 86400000).toLocaleDateString('en-US', { day: 'numeric', month: 'short' })}</span>
                 <span>Today</span>
               </div>
