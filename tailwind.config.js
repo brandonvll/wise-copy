@@ -34,6 +34,15 @@ export default {
         'hero': ['clamp(2.5rem, 5vw, 3.75rem)', { lineHeight: '1.05', fontWeight: '900' }],
         'h2-wise': ['clamp(2rem, 4vw, 3rem)', { lineHeight: '1.1', fontWeight: '800' }],
       },
+      keyframes: {
+        fadeIn: {
+          from: { opacity: '0' },
+          to: { opacity: '1' },
+        },
+      },
+      animation: {
+        fadeIn: 'fadeIn 0.8s ease-out forwards',
+      },
     },
   },
   plugins: [],

@@ -1,14 +1,21 @@
-import { useState } from 'react'
+import { useState, useEffect, useRef, useMemo } from 'react'
 import Icon from './Icon.jsx'
+import { useExchangeRates } from '../lib/useExchangeRates.js'
 
-const RATE = 61.0229
 const money = (n) => Number(n || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 
-// Serie ilustrativa del tipo de cambio (0 = abajo, 1 = arriba)
-const series = [0.55, 0.6, 0.5, 0.66, 0.7, 0.62, 0.76, 0.86, 0.9, 0.95, 0.88, 0.92, 0.84, 0.8, 0.7, 0.6, 0.5, 0.4, 0.46, 0.34, 0.24, 0.14, 0.08, 0.04, 0.22, 0.36, 0.46, 0.5]
-const W = 600
-const H = 200
-const pts = series.map((v, i) => `${(i / (series.length - 1)) * W},${(1 - v) * H}`).join(' ')
+// Genera una serie pseudo-aleatoria con tendencia basada en un seed (para que se vea consistente).
+function generateSeries(baseRate, length = 28) {
+  const points = []
+  const volatility = baseRate * 0.015 // 1.5% swing
+  let val = baseRate - volatility * 0.3
+  for (let i = 0; i < length; i++) {
+    const noise = (Math.sin(i * 1.7) * 0.4 + Math.cos(i * 0.9) * 0.3 + Math.sin(i * 3.2) * 0.15) * volatility
+    val = baseRate + noise
+    points.push(val)
+  }
+  return points
+}
 
 const yellowCards = [
   { key: 'connect', title: 'Connect your bank account for easy payment', icon: 'link' },
@@ -25,13 +32,143 @@ function CurrencyPill({ flag, code }) {
   )
 }
 
+/** Animated SVG chart line that draws itself in and has a pulsing live dot */
+function AnimatedChart({ series, width, height }) {
+  const pathRef = useRef(null)
+  const [drawn, setDrawn] = useState(false)
+
+  // Build SVG polyline from series (normalized 0-1)
+  const min = Math.min(...series)
+  const max = Math.max(...series)
+  const range = max - min || 1
+  const pts = series
+    .map((v, i) => `${(i / (series.length - 1)) * width},${(1 - (v - min) / range) * height}`)
+    .join(' ')
+
+  // Draw-in animation
+  useEffect(() => {
+    const el = pathRef.current
+    if (!el) return
+    const len = el.getTotalLength()
+    el.style.strokeDasharray = `${len}`
+    el.style.strokeDashoffset = `${len}`
+    // trigger reflow
+    el.getBoundingClientRect()
+    el.style.transition = 'stroke-dashoffset 1.8s ease-out'
+    el.style.strokeDashoffset = '0'
+    const timer = setTimeout(() => setDrawn(true), 1900)
+    return () => clearTimeout(timer)
+  }, [pts])
+
+  // End-point coordinates
+  const lastX = width
+  const lastY = (1 - (series[series.length - 1] - min) / range) * height
+
+  // Y-axis labels
+  const topLabel = max.toFixed(2)
+  const midLabel = ((min + max) / 2).toFixed(2)
+  const bottomLabel = min.toFixed(2)
+
+  // Formatted date labels
+  const now = new Date()
+  const past = new Date(now)
+  past.setDate(past.getDate() - 30)
+  const fmtDate = (d) => d.toLocaleDateString('en-US', { day: 'numeric', month: 'short' })
+
+  return (
+    <div className="relative pr-10">
+      <svg viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="none" className="h-44 w-full">
+        {/* Dashed midline */}
+        <line
+          x1="0" y1={height / 2} x2={width} y2={height / 2}
+          stroke="rgba(0,0,0,0.15)" strokeDasharray="5 5"
+          vectorEffect="non-scaling-stroke"
+        />
+        {/* Animated line */}
+        <polyline
+          ref={pathRef}
+          points={pts}
+          fill="none"
+          stroke="#3a5a40"
+          strokeWidth="2"
+          vectorEffect="non-scaling-stroke"
+          strokeLinejoin="round"
+          strokeLinecap="round"
+        />
+        {/* Gradient fill under the line */}
+        {drawn && (
+          <>
+            <defs>
+              <linearGradient id="chartFill" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stopColor="#9fe870" stopOpacity="0.3" />
+                <stop offset="100%" stopColor="#9fe870" stopOpacity="0.02" />
+              </linearGradient>
+            </defs>
+            <polygon
+              points={`${pts} ${width},${height} 0,${height}`}
+              fill="url(#chartFill)"
+              className="animate-fadeIn"
+            />
+          </>
+        )}
+      </svg>
+
+      {/* Pulsing live dot */}
+      <span
+        className="absolute"
+        style={{
+          right: '2.5rem',
+          top: `${(lastY / height) * 100}%`,
+          transform: 'translate(50%, -50%)',
+        }}
+      >
+        <span className="relative flex h-3 w-3">
+          <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-forest opacity-60" />
+          <span className="relative inline-flex h-3 w-3 rounded-full bg-forest" />
+        </span>
+      </span>
+
+      {/* Y-axis labels */}
+      <span className="absolute right-0 top-0 -translate-y-1/2 text-sm text-content-secondary">{topLabel}</span>
+      <span className="absolute right-0 top-1/2 -translate-y-1/2 text-sm text-content-secondary">{midLabel}</span>
+      <span className="absolute bottom-0 right-0 translate-y-1/2 text-sm text-content-secondary">{bottomLabel}</span>
+    </div>
+  )
+}
+
 export default function HomeExtras() {
+  const { rates } = useExchangeRates()
+  const phpRate = rates.PHP || 61.02
+
   const [amount, setAmount] = useState('1,000.00')
   const [showInterest, setShowInterest] = useState(true)
   const [cards, setCards] = useState(yellowCards.map((c) => c.key))
 
   const numAmount = Number(String(amount).replace(/[^0-9.]/g, '')) || 0
-  const result = money(numAmount * RATE)
+  const result = money(numAmount * phpRate)
+
+  // Generate chart series based on the live rate
+  const series = useMemo(() => generateSeries(phpRate), [phpRate])
+
+  // Micro-fluctuation: update end point slightly every 3 seconds for "live" feel
+  const [liveSeries, setLiveSeries] = useState(series)
+  useEffect(() => {
+    setLiveSeries(series)
+  }, [series])
+
+  useEffect(() => {
+    const interval = setInterval(() => {
+      setLiveSeries((prev) => {
+        const copy = [...prev]
+        const last = copy[copy.length - 1]
+        // tiny random fluctuation ±0.02%
+        const jitter = last * (1 + (Math.random() - 0.5) * 0.0004)
+        copy[copy.length - 1] = jitter
+        return copy
+      })
+    }, 3000)
+    return () => clearInterval(interval)
+  }, [])
 
   return (
     <div className="mt-12 space-y-12">
@@ -57,21 +194,15 @@ export default function HomeExtras() {
       <section>
         <h2 className="mb-4 text-2xl font-bold text-content-primary">Transfer calculator</h2>
         <div className="rounded-card-lg bg-bg-neutral p-6">
-          <p className="mb-5 text-xl font-bold text-content-primary">1 USD = {RATE} PHP</p>
+          <p className="mb-5 text-xl font-bold text-content-primary">1 USD = {phpRate.toFixed(4)} PHP</p>
           <div className="grid gap-6 md:grid-cols-2">
-            {/* gráfico */}
+            {/* gráfico animado */}
             <div>
-              <div className="relative pr-10">
-                <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" className="h-44 w-full">
-                  <line x1="0" y1={H / 2} x2={W} y2={H / 2} stroke="rgba(0,0,0,0.15)" strokeDasharray="5 5" vectorEffect="non-scaling-stroke" />
-                  <polyline points={pts} fill="none" stroke="#3a5a40" strokeWidth="2" vectorEffect="non-scaling-stroke" strokeLinejoin="round" strokeLinecap="round" />
-                </svg>
-                <span className="absolute right-10 h-2.5 w-2.5 -translate-y-1/2 translate-x-1/2 rounded-full bg-forest" style={{ top: '50%' }} />
-                <span className="absolute right-0 top-0 -translate-y-1/2 text-sm text-content-secondary">61.8</span>
-                <span className="absolute right-0 top-1/2 -translate-y-1/2 text-sm text-content-secondary">61.04</span>
-                <span className="absolute bottom-0 right-0 translate-y-1/2 text-sm text-content-secondary">60.27</span>
+              <AnimatedChart series={liveSeries} width={600} height={200} />
+              <div className="mt-2 flex justify-between text-sm text-content-tertiary">
+                <span>{new Date(Date.now() - 30 * 86400000).toLocaleDateString('en-US', { day: 'numeric', month: 'short' })}</span>
+                <span>Today</span>
               </div>
-              <div className="mt-2 flex justify-between text-sm text-content-tertiary"><span>23 May</span><span>Today</span></div>
             </div>
 
             {/* conversor */}

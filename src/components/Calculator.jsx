@@ -1,12 +1,7 @@
 import { useState, useMemo } from 'react'
 import Icon from './Icon.jsx'
+import { useExchangeRates } from '../lib/useExchangeRates.js'
 
-// Tasas estáticas relativas a 1 USD (solo para la demo visual).
-// EUR calibrado para reproducir 1 USD = 0,8720 → recibe 867,22 con comisión 5,47.
-const RATES = {
-  USD: 1, EUR: 0.871985, GBP: 0.746, COP: 4050, MXN: 17.1, BRL: 5.05,
-  ARS: 905, CLP: 945, AUD: 1.49, CAD: 1.36, JPY: 156, INR: 83.4,
-}
 const FLAGS = {
   USD: 'us', EUR: 'eu', GBP: 'gb', COP: 'co', MXN: 'mx', BRL: 'br',
   ARS: 'ar', CLP: 'cl', AUD: 'au', CAD: 'ca', JPY: 'jp', INR: 'in',
@@ -16,7 +11,7 @@ const FLAGS = {
 const fmt = (n) => (isFinite(n) ? n : 0).toFixed(2).replace('.', ',')
 const fmtRate = (n) => n.toFixed(4).replace('.', ',')
 
-function CurrencyPill({ value, onChange }) {
+function CurrencyPill({ value, onChange, currencies }) {
   return (
     <div className="relative inline-flex items-center gap-2 rounded-full bg-bg-neutral py-2 pl-2 pr-9">
       <span className="h-7 w-7 shrink-0 overflow-hidden rounded-full">
@@ -30,7 +25,7 @@ function CurrencyPill({ value, onChange }) {
         className="absolute inset-0 cursor-pointer opacity-0"
         aria-label="Selecciona una divisa"
       >
-        {Object.keys(RATES).map((c) => (
+        {currencies.map((c) => (
           <option key={c} value={c}>{c}</option>
         ))}
       </select>
@@ -43,12 +38,14 @@ const ChevronLeft = () => (
 )
 
 export default function Calculator({ className = '' }) {
+  const { rates } = useExchangeRates()
+  const currencies = useMemo(() => Object.keys(FLAGS).filter(c => c in rates), [rates])
   const [amountStr, setAmountStr] = useState('1000,00')
   const [from, setFrom] = useState('USD')
   const [to, setTo] = useState('EUR')
 
   const numeric = parseFloat(amountStr.replace(/[^\d.,]/g, '').replace(/\./g, '').replace(',', '.')) || 0
-  const rate = useMemo(() => RATES[to] / RATES[from], [from, to])
+  const rate = useMemo(() => (rates[to] || 1) / (rates[from] || 1), [from, to, rates])
   const fee = useMemo(() => +(numeric * 0.00547).toFixed(2), [numeric])
   const received = useMemo(() => (numeric - fee) * rate, [numeric, fee, rate])
 
@@ -64,7 +61,7 @@ export default function Calculator({ className = '' }) {
       {/* Envías exactamente */}
       <label className="block text-base text-content-secondary">Envías exactamente</label>
       <div className="mt-2 flex items-center justify-between gap-3">
-        <CurrencyPill value={from} onChange={setFrom} />
+        <CurrencyPill value={from} onChange={setFrom} currencies={currencies} />
         <div className="flex flex-1 items-center justify-end gap-2">
           <input
             type="text"
@@ -92,7 +89,7 @@ export default function Calculator({ className = '' }) {
       {/* El destinatario recibe */}
       <label className="mt-5 block text-base text-content-secondary">El destinatario recibe</label>
       <div className="mt-2 flex items-center justify-between gap-3">
-        <CurrencyPill value={to} onChange={setTo} />
+        <CurrencyPill value={to} onChange={setTo} currencies={currencies} />
         <div className="flex items-center gap-2">
           <span className="font-display text-4xl font-black leading-none text-forest sm:text-[2.75rem]">{fmt(received)}</span>
           <ChevronLeft />
