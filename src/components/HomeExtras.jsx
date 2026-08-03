@@ -94,11 +94,11 @@ function StaticChart({ series, width = 600, height = 200 }) {
           strokeLinecap="round"
         />
 
-        {/* Punto verde oscuro firme en el extremo final exacto de la línea */}
+        {/* Punto negro palpitante en el extremo final exacto de la línea */}
         {lastPoint && (
           <g transform={`translate(${lastPoint.x}, ${lastPoint.y})`}>
-            <circle r="4.5" fill="#163300" />
-            <circle r="2" fill="#9fe870" />
+            <circle r="7" fill="#000000" opacity="0.35" className="animate-ping" />
+            <circle r="4.5" fill="#000000" />
           </g>
         )}
       </svg>
