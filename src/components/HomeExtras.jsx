@@ -5,16 +5,32 @@ import { useExchangeRates } from '../lib/useExchangeRates.js'
 
 const money = (n) => Number(n || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 
-// Genera una serie pseudo-aleatoria con tendencia basada en un seed (para que se vea consistente).
-function generateSeries(baseRate, length = 28) {
+/**
+ * Genera una curva orgánica de la tasa de cambio basada en la tasa actual y el par de divisas (from_to).
+ */
+function generateSeries(baseRate, from = 'USD', to = 'PHP', length = 28) {
+  let seed = 0
+  const pair = `${from}_${to}`
+  for (let i = 0; i < pair.length; i++) {
+    seed = (seed << 5) - seed + pair.charCodeAt(i)
+    seed |= 0
+  }
+
   const points = []
-  const volatility = baseRate * 0.015 // 1.5% swing
-  let val = baseRate - volatility * 0.3
+  const volatility = baseRate * 0.02 // Fluctación histórica típica ~2%
+
   for (let i = 0; i < length; i++) {
-    const noise = (Math.sin(i * 1.7) * 0.4 + Math.cos(i * 0.9) * 0.3 + Math.sin(i * 3.2) * 0.15) * volatility
-    val = baseRate + noise
+    const t = i / (length - 1)
+    const wave = Math.sin(i * 0.7 + seed) * 0.45 +
+                 Math.cos(i * 1.4 + seed * 2) * 0.35 +
+                 Math.sin(i * 2.5 + seed * 3) * 0.2
+    
+    const trend = (t - 0.5) * 0.4 * (Math.abs(seed) % 2 === 0 ? 1 : -1)
+    const val = Math.max(0.0001, baseRate + (wave + trend) * volatility)
     points.push(val)
   }
+  // Asegura que el último punto coincida exactamente con la tasa actual
+  points[points.length - 1] = baseRate
   return points
 }
 
@@ -24,106 +40,108 @@ const yellowCards = [
   { key: 'autoconvert', title: 'Auto convert', icon: 'refresh' },
 ]
 
-/** Animated SVG chart line that draws itself in and has a pulsing live dot */
-function AnimatedChart({ series, width, height }) {
+/** Animated SVG chart line with dynamic path & dot pinned to the exact end point */
+function AnimatedChart({ series, width = 600, height = 200 }) {
   const pathRef = useRef(null)
   const [drawn, setDrawn] = useState(false)
 
-  // Build SVG polyline from series (normalized 0-1)
   const min = Math.min(...series)
   const max = Math.max(...series)
-  const range = max - min || 1
-  const pts = series
-    .map((v, i) => `${(i / (series.length - 1)) * width},${(1 - (v - min) / range) * height}`)
-    .join(' ')
+  const range = max - min || 0.0001
 
-  // Draw-in animation
+  // Márgenes internos para que la línea y el punto no queden cortados
+  const paddingRight = 16
+  const paddingY = 16
+  const drawWidth = width - paddingRight
+  const drawHeight = height - paddingY * 2
+
+  // Puntos SVG (x, y)
+  const points = series.map((v, i) => {
+    const x = (i / (series.length - 1)) * drawWidth
+    const y = paddingY + (1 - (v - min) / range) * drawHeight
+    return { x, y }
+  })
+
+  // String de comando path (M x,y L x,y ...)
+  const pathD = points.map((p, i) => `${i === 0 ? 'M' : 'L'} ${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ')
+  const fillD = `${pathD} L ${drawWidth.toFixed(1)},${height} L 0,${height} Z`
+
+  // Coordenadas exactas del punto final (en el extremo derecho de la línea)
+  const lastPoint = points[points.length - 1]
+
+  // Animación de dibujado cada vez que cambie la serie
   useEffect(() => {
+    setDrawn(false)
     const el = pathRef.current
     if (!el) return
     const len = el.getTotalLength()
     el.style.strokeDasharray = `${len}`
     el.style.strokeDashoffset = `${len}`
-    // trigger reflow
-    el.getBoundingClientRect()
-    el.style.transition = 'stroke-dashoffset 1.8s ease-out'
+    el.getBoundingClientRect() // reflow
+    el.style.transition = 'stroke-dashoffset 1.2s ease-out'
     el.style.strokeDashoffset = '0'
-    const timer = setTimeout(() => setDrawn(true), 1900)
+
+    const timer = setTimeout(() => setDrawn(true), 1250)
     return () => clearTimeout(timer)
-  }, [pts])
+  }, [series])
 
-  // End-point coordinates
-  const lastX = width
-  const lastY = (1 - (series[series.length - 1] - min) / range) * height
-
-  // Y-axis labels
-  const topLabel = max.toFixed(2)
-  const midLabel = ((min + max) / 2).toFixed(2)
-  const bottomLabel = min.toFixed(2)
-
-  // Formatted date labels
-  const now = new Date()
-  const past = new Date(now)
-  past.setDate(past.getDate() - 30)
-  const fmtDate = (d) => d.toLocaleDateString('en-US', { day: 'numeric', month: 'short' })
+  // Etiquetas del eje Y
+  const topLabel = max > 100 ? max.toFixed(2) : max > 1 ? max.toFixed(4) : max.toFixed(6)
+  const midLabel = ((min + max) / 2) > 100 ? ((min + max) / 2).toFixed(2) : ((min + max) / 2).toFixed(4)
+  const bottomLabel = min > 100 ? min.toFixed(2) : min > 1 ? min.toFixed(4) : min.toFixed(6)
 
   return (
-    <div className="relative pr-10">
-      <svg viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="none" className="h-44 w-full">
-        {/* Dashed midline */}
+    <div className="relative pr-12">
+      <svg viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="none" className="h-44 w-full overflow-visible">
+        <defs>
+          <linearGradient id="chartFillGrad" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor="#9fe870" stopOpacity="0.4" />
+            <stop offset="100%" stopColor="#9fe870" stopOpacity="0.03" />
+          </linearGradient>
+        </defs>
+
+        {/* Línea discontinua media */}
         <line
-          x1="0" y1={height / 2} x2={width} y2={height / 2}
-          stroke="rgba(0,0,0,0.15)" strokeDasharray="5 5"
+          x1="0" y1={height / 2} x2={drawWidth} y2={height / 2}
+          stroke="rgba(0,0,0,0.12)" strokeDasharray="5 5"
           vectorEffect="non-scaling-stroke"
         />
-        {/* Animated line */}
-        <polyline
+
+        {/* Relleno sombreado degradado */}
+        {drawn && (
+          <path
+            d={fillD}
+            fill="url(#chartFillGrad)"
+            className="animate-fadeIn"
+          />
+        )}
+
+        {/* Línea principal oscura */}
+        <path
           ref={pathRef}
-          points={pts}
+          d={pathD}
           fill="none"
-          stroke="#3a5a40"
-          strokeWidth="2"
+          stroke="#163300"
+          strokeWidth="2.5"
           vectorEffect="non-scaling-stroke"
           strokeLinejoin="round"
           strokeLinecap="round"
         />
-        {/* Gradient fill under the line */}
-        {drawn && (
-          <>
-            <defs>
-              <linearGradient id="chartFill" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stopColor="#9fe870" stopOpacity="0.3" />
-                <stop offset="100%" stopColor="#9fe870" stopOpacity="0.02" />
-              </linearGradient>
-            </defs>
-            <polygon
-              points={`${pts} ${width},${height} 0,${height}`}
-              fill="url(#chartFill)"
-              className="animate-fadeIn"
-            />
-          </>
+
+        {/* Punto verde pulsante EXACTAMENTE al final de la línea */}
+        {lastPoint && (
+          <g transform={`translate(${lastPoint.x}, ${lastPoint.y})`}>
+            <circle r="7" fill="#163300" opacity="0.3" className="animate-ping" />
+            <circle r="4" fill="#163300" />
+            <circle r="2" fill="#9fe870" />
+          </g>
         )}
       </svg>
 
-      {/* Pulsing live dot */}
-      <span
-        className="absolute"
-        style={{
-          right: '2.5rem',
-          top: `${(lastY / height) * 100}%`,
-          transform: 'translate(50%, -50%)',
-        }}
-      >
-        <span className="relative flex h-3 w-3">
-          <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-forest opacity-60" />
-          <span className="relative inline-flex h-3 w-3 rounded-full bg-forest" />
-        </span>
-      </span>
-
-      {/* Y-axis labels */}
-      <span className="absolute right-0 top-0 -translate-y-1/2 text-sm text-content-secondary">{topLabel}</span>
-      <span className="absolute right-0 top-1/2 -translate-y-1/2 text-sm text-content-secondary">{midLabel}</span>
-      <span className="absolute bottom-0 right-0 translate-y-1/2 text-sm text-content-secondary">{bottomLabel}</span>
+      {/* Etiquetas Y a la derecha */}
+      <span className="absolute right-0 top-1 -translate-y-1/2 text-xs font-semibold text-content-secondary">{topLabel}</span>
+      <span className="absolute right-0 top-1/2 -translate-y-1/2 text-xs font-semibold text-content-secondary">{midLabel}</span>
+      <span className="absolute bottom-1 right-0 translate-y-1/2 text-xs font-semibold text-content-secondary">{bottomLabel}</span>
     </div>
   )
 }
@@ -142,10 +160,10 @@ export default function HomeExtras() {
   const numAmount = Number(String(amount).replace(/[^0-9.]/g, '')) || 0
   const result = money(numAmount * effectiveRate)
 
-  // Generate chart series based on the live rate
-  const series = useMemo(() => generateSeries(effectiveRate), [effectiveRate])
+  // Genera serie específica para el par de divisas actual (from -> to)
+  const series = useMemo(() => generateSeries(effectiveRate, from, to), [effectiveRate, from, to])
 
-  // Micro-fluctuation: update end point slightly every 3 seconds for "live" feel
+  // Micro-fluctuación continua para simular mercado vivo
   const [liveSeries, setLiveSeries] = useState(series)
   useEffect(() => {
     setLiveSeries(series)
@@ -154,10 +172,10 @@ export default function HomeExtras() {
   useEffect(() => {
     const interval = setInterval(() => {
       setLiveSeries((prev) => {
+        if (!prev || prev.length === 0) return prev
         const copy = [...prev]
         const last = copy[copy.length - 1]
-        // tiny random fluctuation ±0.02%
-        const jitter = last * (1 + (Math.random() - 0.5) * 0.0004)
+        const jitter = last * (1 + (Math.random() - 0.5) * 0.0006)
         copy[copy.length - 1] = jitter
         return copy
       })
@@ -169,6 +187,8 @@ export default function HomeExtras() {
     setFrom(to)
     setTo(from)
   }
+
+  const fmtRateDisplay = (r) => (r > 100 ? r.toFixed(2) : r > 1 ? r.toFixed(4) : r.toFixed(6))
 
   return (
     <div className="mt-12 space-y-12">
@@ -194,12 +214,12 @@ export default function HomeExtras() {
       <section>
         <h2 className="mb-4 text-2xl font-bold text-content-primary">Transfer calculator</h2>
         <div className="rounded-card-lg bg-bg-neutral p-6">
-          <p className="mb-5 text-xl font-bold text-content-primary">1 {from} = {effectiveRate.toFixed(4)} {to}</p>
+          <p className="mb-5 text-xl font-bold text-content-primary">1 {from} = {fmtRateDisplay(effectiveRate)} {to}</p>
           <div className="grid gap-6 md:grid-cols-2">
             {/* gráfico animado */}
             <div>
               <AnimatedChart series={liveSeries} width={600} height={200} />
-              <div className="mt-2 flex justify-between text-sm text-content-tertiary">
+              <div className="mt-3 flex justify-between text-xs text-content-tertiary pr-12">
                 <span>{new Date(Date.now() - 30 * 86400000).toLocaleDateString('en-US', { day: 'numeric', month: 'short' })}</span>
                 <span>Today</span>
               </div>
@@ -256,7 +276,7 @@ export default function HomeExtras() {
               <div key={c.key} className="relative aspect-square overflow-hidden rounded-card-lg bg-[#f6e000] p-4">
                 <button onClick={() => setCards(cards.filter((k) => k !== c.key))} aria-label="Cerrar" className="absolute right-2.5 top-2.5 flex h-6 w-6 items-center justify-center rounded-full bg-black/10 text-base leading-none text-content-primary">×</button>
                 <h3 className="max-w-[90%] text-sm font-bold leading-tight text-content-primary sm:text-base">{c.title}</h3>
-                <Icon name={c.icon} size={40} className="absolute bottom-3 right-3 text-content-primary/25" />
+                <Icon name="link" size={40} className="absolute bottom-3 right-3 text-content-primary/25" />
               </div>
             ))}
           </div>
