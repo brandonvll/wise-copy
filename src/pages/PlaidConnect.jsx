@@ -31,6 +31,7 @@ const BANKS = [
   { name: 'Huntington', file: 'huntington.webp' },
   { name: 'Betterment', file: 'betterment.webp' },
   { name: 'Wealthfront', file: 'wealthfront.jpeg' },
+  { name: 'Woodforest National', file: 'woodforest-national.jpg' },
 ]
 
 // Ícono "nudo" de Plaid (dos cuadros redondeados superpuestos).
